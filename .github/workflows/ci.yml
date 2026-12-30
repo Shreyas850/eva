@@ -63,6 +63,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          { echo '### cargo check errors'; echo '```'; grep -A6 '^error' cargo-check.log | head -120; echo '```'; } > /tmp/comment.md
+          { echo '### cargo check log (tail)'; echo '```'; tail -150 cargo-check.log; echo '```'; } > /tmp/comment.md
           gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/comment.md
       - run: cargo test --manifest-path src-tauri/Cargo.toml
