@@ -10,6 +10,7 @@ jobs:
   release:
     permissions:
       contents: write
+      issues: write
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +55,24 @@ jobs:
       - name: Build check (Rust tests)
         run: cargo test --manifest-path src-tauri/Cargo.toml
         if: matrix.platform == 'ubuntu-22.04'
+
+      - name: Pre-build check (cargo build)
+        run: |
+          set +e
+          cargo build --manifest-path src-tauri/Cargo.toml ${{ matrix.rust-target != '' && format('--target {0}', matrix.rust-target) || '' }} > build-precheck.log 2>&1
+          code=$?
+          tail -20 build-precheck.log
+          [ "$code" = "0" ]
+
+      - name: Report build failure as issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LOG=build-precheck.log
+          [ -f "$LOG" ] || LOG=/dev/null
+          { echo "Release build failed on ${{ matrix.platform }} ${{ matrix.args }}"; echo '```'; tail -100 "$LOG"; echo '```'; } > /tmp/issue.md
+          gh issue create --title "Release build failure: ${{ matrix.platform }} ${{ github.ref_name }}" --body-file /tmp/issue.md || true
 
       - uses: tauri-apps/tauri-action@v0
         env:

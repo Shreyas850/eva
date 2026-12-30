@@ -57,7 +57,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["dmg", "nsis", "appimage", "deb", "rpm"],
+    "targets": "all",
     "category": "Productivity",
     "shortDescription": "Eva — voice-driven desktop assistant",
     "longDescription": "Hold a shortcut and talk. Eva sees your screen, reads your notes as her source of truth, answers out loud, and points, draws, clicks, and types for you — only with your permission.",
