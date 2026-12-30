@@ -10,7 +10,7 @@ const MAX_STEPS: usize = 12;
 const VERIFY_AFTER: [&str; 8] = ["screenshot", "click", "type_text", "press_key", "scroll", "run_command", "open_app", "run_workflow"];
 
 fn emit_event(app: &AppHandle, event: serde_json::Value) {
-    emit_to(app, "main", "agent:event", event);
+    emit_to(app, "main", "agent:event", event.clone());
     emit_to(app, "settings", "agent:event", event);
 }
 
