@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { EvaSettings, MemoryStatus, PermissionStatus, ProviderId } from '../shared/types';
+import type { AuditEntry, EvaSettings, MemoryStatus, PermissionStatus, ProviderId, Workflow } from '../shared/types';
 import { PROVIDERS } from '../shared/types';
 import { api } from './lib/api';
 import { listSystemVoices } from './lib/speech';
@@ -44,6 +44,7 @@ export default function Settings() {
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [voices, setVoices] = useState<string[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
 
   useEffect(() => {
     void api.getSettings().then(setSettings);
@@ -193,6 +194,42 @@ export default function Settings() {
               label="Speak replies automatically"
               help="Eva reads her answers aloud. Turn off if you prefer to read."
             />
+            <Toggle
+              on={settings.wakeWord}
+              onChange={(v) => patch({ wakeWord: v })}
+              label="Wake word (“Hey Eva”)"
+              help="Hands-free: say “Hey Eva” to start talking. Uses browser speech recognition and keeps the mic listening."
+            />
+            <Toggle
+              on={settings.pushToTalkToggle}
+              onChange={(v) => patch({ pushToTalkToggle: v })}
+              label="Toggle mode (instead of hold-to-talk)"
+              help="Press the shortcut once to start, again to stop. Off = hold while speaking."
+            />
+
+            <div className="field" style={{ marginTop: 18 }}>
+              <label>Voice speed: {settings.voiceRate.toFixed(2)}×</label>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.05}
+                value={settings.voiceRate}
+                onChange={(e) => patch({ voiceRate: Number(e.target.value) })}
+              />
+            </div>
+            <div className="field">
+              <label>Voice pitch: {settings.voicePitch.toFixed(2)}</label>
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.05}
+                value={settings.voicePitch}
+                onChange={(e) => patch({ voicePitch: Number(e.target.value) })}
+              />
+              <div className="help">Speed/pitch apply to system voices.</div>
+            </div>
 
             <div className="field" style={{ marginTop: 18 }}>
               <label>Speech-to-text</label>
@@ -298,6 +335,31 @@ export default function Settings() {
               )}
             </div>
 
+            <Toggle
+              on={settings.semanticMemory}
+              onChange={(v) => patch({ semanticMemory: v })}
+              label="Semantic search (embeddings)"
+              help="Blend embedding similarity with keyword search so “launch” matches “release”. Uses your provider (Ollama or OpenAI); Anthropic falls back to keywords."
+            />
+            {settings.semanticMemory && (
+              <div className="field">
+                <label>Embedding model</label>
+                <input
+                  type="text"
+                  value={settings.embeddingModel}
+                  onChange={(e) => patch({ embeddingModel: e.target.value })}
+                  placeholder="nomic-embed-text"
+                />
+                <div className="help">Ollama: pull it first (e.g. <code>ollama pull nomic-embed-text</code>). OpenAI: <code>text-embedding-3-small</code>.</div>
+              </div>
+            )}
+            <Toggle
+              on={settings.persistHistory}
+              onChange={(v) => patch({ persistHistory: v })}
+              label="Remember conversations across restarts"
+              help="Keep chat history on this machine so Eva picks up where you left off."
+            />
+
             <div className="field">
               <label>Notes retrieved per question: {settings.memoryTopK}</label>
               <input
@@ -384,6 +446,84 @@ export default function Settings() {
               label="Start minimized"
               help="Eva starts in the tray and waits for your shortcut."
             />
+            <Toggle
+              on={settings.planMode}
+              onChange={(v) => patch({ planMode: v })}
+              label="Plan mode (approve multi-step plans once)"
+              help="When Eva plans several actions, you approve the whole plan up front instead of each step."
+            />
+
+            <div className="field" style={{ marginTop: 18 }}>
+              <label>Blocked apps (never open/control)</label>
+              <input
+                type="text"
+                value={settings.blockedApps.join(', ')}
+                onChange={(e) => patch({ blockedApps: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                placeholder="e.g. 1Password, Banking"
+              />
+              <div className="help">Comma-separated name fragments. Eva refuses to open these apps.</div>
+            </div>
+
+            <div className="field">
+              <label>Always-allow tools (skip confirmation)</label>
+              <input
+                type="text"
+                value={settings.alwaysAllowTools.join(', ')}
+                onChange={(e) => patch({ alwaysAllowTools: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+                placeholder="e.g. type_text, scroll"
+              />
+              <div className="help">Comma-separated tool names that run without asking (still audit-logged).</div>
+            </div>
+
+            <div className="field">
+              <label>Workflows (JSON)</label>
+              <textarea
+                rows={8}
+                defaultValue={JSON.stringify(settings.workflows, null, 2)}
+                onBlur={(e) => {
+                  try {
+                    const parsed = JSON.parse(e.target.value) as Workflow[];
+                    if (Array.isArray(parsed)) patch({ workflows: parsed });
+                  } catch {
+                    // invalid JSON — ignore until fixed
+                  }
+                }}
+                placeholder='[{"id":"1","name":"Start my day","trigger":"start my day","steps":[{"tool":"open_app","args":{"name":"Calendar"}}]}]'
+              />
+              <div className="help">
+                Named routines. Say the trigger phrase (or ask Eva to run the workflow) and she executes the steps,
+                asking before risky ones. Tools: open_app, open_url, type_text, press_key, click, scroll, speak, remember…
+              </div>
+            </div>
+
+            <div className="card">
+              <h3>Action audit log</h3>
+              <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+                <button className="btn" onClick={() => void api.getAudit().then(setAudit)}>
+                  Refresh
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    void api.clearAudit().then(() => setAudit([]));
+                  }}
+                >
+                  Clear log
+                </button>
+              </div>
+              {audit.length === 0 ? (
+                <div className="help">No actions logged yet (or not refreshed).</div>
+              ) : (
+                <div style={{ maxHeight: 220, overflowY: 'auto', fontSize: 12 }}>
+                  {audit.map((entry, i) => (
+                    <div key={i} style={{ padding: '4px 0', borderBottom: '1px solid var(--border, #333)' }}>
+                      <strong>{new Date(entry.ts).toLocaleTimeString()}</strong> · {entry.tool}
+                      {entry.confirmed ? ' · confirmed' : ''} — {entry.result.slice(0, 120)}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </>
         )}
 

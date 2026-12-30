@@ -1,11 +1,10 @@
 node_modules/
 dist/
-dist-electron/
-release/
+target/
+src-tauri/target/
 *.log
 .DS_Store
 .env
 .env.local
 settings.json
 notes-local/
-tests/.build/

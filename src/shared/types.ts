@@ -95,11 +95,25 @@ export interface EvaSettings {
   ttsProvider: TtsProvider;
   ttsVoice: string;
   autoSpeak: boolean;
+  /** "Hey Eva" hands-free wake word (browser speech recognition) */
+  wakeWord: boolean;
+  /** Speech rate multiplier for system voices (0.5–2) */
+  voiceRate: number;
+  /** Speech pitch for system voices (0–2) */
+  voicePitch: number;
+  /** Toggle listening on shortcut press instead of press-and-hold */
+  pushToTalkToggle: boolean;
 
   /** Memory (notes folder) */
   notesFolder: string;
   memoryEnabled: boolean;
   memoryTopK: number;
+  /** Blend embedding (semantic) similarity with BM25 keyword search */
+  semanticMemory: boolean;
+  /** Embedding model for semantic memory (Ollama or OpenAI) */
+  embeddingModel: string;
+  /** Persist conversation history across restarts */
+  persistHistory: boolean;
 
   /** Features */
   screenVision: boolean;
@@ -109,11 +123,32 @@ export interface EvaSettings {
   /** Safety */
   requireConfirmation: boolean;
   confirmTimeoutSec: number;
+  /** When on, multi-action plans are approved once up front */
+  planMode: boolean;
+  /** App names Eva must never open/control (case-insensitive substrings) */
+  blockedApps: string[];
+  /** Tool names that never need confirmation (e.g. ["type_text"]) */
+  alwaysAllowTools: string[];
+  /** User-defined workflows Eva can run by name */
+  workflows: Workflow[];
 
   /** UI */
   shortcut: string;
   theme: 'dark' | 'light';
   startMinimized: boolean;
+}
+
+export interface WorkflowStep {
+  tool: string;
+  args: Record<string, unknown>;
+}
+
+export interface Workflow {
+  id: string;
+  name: string;
+  /** Phrase that triggers it, e.g. "start my day" */
+  trigger: string;
+  steps: WorkflowStep[];
 }
 
 export const DEFAULT_SETTINGS: EvaSettings = {
@@ -127,10 +162,17 @@ export const DEFAULT_SETTINGS: EvaSettings = {
   ttsProvider: 'system',
   ttsVoice: 'default',
   autoSpeak: true,
+  wakeWord: false,
+  voiceRate: 1,
+  voicePitch: 1,
+  pushToTalkToggle: false,
 
   notesFolder: '',
   memoryEnabled: true,
   memoryTopK: 6,
+  semanticMemory: false,
+  embeddingModel: 'nomic-embed-text',
+  persistHistory: true,
 
   screenVision: true,
   screenControl: true,
@@ -138,6 +180,10 @@ export const DEFAULT_SETTINGS: EvaSettings = {
 
   requireConfirmation: true,
   confirmTimeoutSec: 20,
+  planMode: false,
+  blockedApps: [],
+  alwaysAllowTools: [],
+  workflows: [],
 
   shortcut: 'CommandOrControl+Shift+Space',
   theme: 'dark',
@@ -245,6 +291,23 @@ export interface TtsResult {
 export interface TestResult {
   ok: boolean;
   message: string;
+}
+
+export interface AuditEntry {
+  ts: number;
+  tool: string;
+  args: Record<string, unknown>;
+  result: string;
+  confirmed: boolean;
+}
+
+export interface DisplayInfo {
+  index: number;
+  id: number;
+  label: string;
+  width: number;
+  height: number;
+  primary: boolean;
 }
 
 // ---------------------------------------------------------------------------
