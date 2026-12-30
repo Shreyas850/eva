@@ -23,6 +23,8 @@ jobs:
 
   rust:
     runs-on: ubuntu-22.04
+    permissions:
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux dependencies
@@ -56,4 +58,11 @@ jobs:
         with:
           name: cargo-check-log
           path: cargo-check.log
+      - name: Comment compiler errors on the PR
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          { echo '### cargo check errors'; echo '```'; grep -A6 '^error' cargo-check.log | head -120; echo '```'; } > /tmp/comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/comment.md
       - run: cargo test --manifest-path src-tauri/Cargo.toml
