@@ -4,6 +4,9 @@ import { runTurn } from './agent';
 import type { InternalMsg } from './ai';
 import { testConnection } from './ai';
 import { memory } from './memory';
+import { embedderFor } from './embeddings';
+import { clearAudit, readAudit } from './audit';
+import { clearHistoryFile, loadHistory, saveHistory } from './historyStore';
 import { store } from './store';
 import { synthesizeWithOpenAi, transcribeWithWhisper } from './speech';
 import { clearOverlay } from './overlay';
@@ -81,20 +84,38 @@ async function speak(text: string): Promise<void> {
   mainWindow?.webContents.send('speech:speak-system', text);
 }
 
+function configureMemory(): void {
+  const s = store.get();
+  memory.setEmbedder(s.memoryEnabled && s.semanticMemory ? embedderFor(s) : null);
+}
+
 export function registerIpc(): void {
+  // Restore persisted conversation history.
+  if (store.get().persistHistory) history = loadHistory();
+  configureMemory();
+
   // -- settings -------------------------------------------------------------
   ipcMain.handle('settings:get', () => store.get());
   ipcMain.handle('settings:set', (_e, patch: Partial<EvaSettings>) => {
     const next = store.set(patch);
     if (patch.notesFolder !== undefined) memory.load(next.notesFolder);
     if (patch.shortcut !== undefined) registerShortcut(next.shortcut);
+    configureMemory();
     return next;
   });
   ipcMain.handle('settings:reset', () => {
     const next = store.reset();
     memory.load(next.notesFolder);
     registerShortcut(next.shortcut);
+    configureMemory();
     return next;
+  });
+
+  // -- audit ------------------------------------------------------------------
+  ipcMain.handle('app:audit', () => readAudit(100));
+  ipcMain.handle('app:auditClear', () => {
+    clearAudit();
+    return true;
   });
   store.onChange((s) => {
     for (const win of [mainWindow, settingsWindow]) {
@@ -126,6 +147,7 @@ export function registerIpc(): void {
         speak,
       }, signal);
       history = next;
+      if (store.get().persistHistory) saveHistory(history);
       // Speak the final reply if enabled.
       const settings = store.get();
       if (settings.autoSpeak && settings.voiceEnabled) {
@@ -145,7 +167,13 @@ export function registerIpc(): void {
   ipcMain.handle('agent:stop', () => aborter?.abort());
   ipcMain.handle('agent:clear', () => {
     history = [];
+    clearHistoryFile();
   });
+  ipcMain.handle('agent:history', () =>
+    history
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
+      .map((m) => ({ role: m.role, content: m.content })),
+  );
 
   // -- confirmation ---------------------------------------------------------
   ipcMain.handle('tool:confirm-response', (_e, { id, approved }: { id: string; approved: boolean }) => {

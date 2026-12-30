@@ -130,17 +130,84 @@ export function stopListening(): void {
 
 let currentAudio: HTMLAudioElement | null = null;
 
-export function speakSystem(text: string, voiceName?: string): void {
+export function speakSystem(
+  text: string,
+  voiceName?: string,
+  rate = 1,
+  pitch = 1,
+): void {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
-  const clean = text.replace(/[#*`_>\[\]]/g, '').slice(0, 1200);
-  const utter = new SpeechSynthesisUtterance(clean);
-  utter.rate = 1.02;
-  if (voiceName && voiceName !== 'default') {
-    const voice = window.speechSynthesis.getVoices().find((v) => v.name === voiceName);
-    if (voice) utter.voice = voice;
+  const clean = text.replace(/[#*`_>\[\]]/g, '').slice(0, 2000);
+  // Speak sentence-by-sentence so speech starts sooner and can be
+  // interrupted cleanly (barge-in) between sentences.
+  const sentences = clean.match(/[^.!?]+[.!?]+["')\]]*|\S[^.!?]*$/g) ?? [clean];
+  for (const sentence of sentences) {
+    const utter = new SpeechSynthesisUtterance(sentence.trim());
+    utter.rate = Math.min(2, Math.max(0.5, rate)) * 1.02;
+    utter.pitch = Math.min(2, Math.max(0, pitch));
+    if (voiceName && voiceName !== 'default') {
+      const voice = window.speechSynthesis.getVoices().find((v) => v.name === voiceName);
+      if (voice) utter.voice = voice;
+    }
+    window.speechSynthesis.speak(utter);
   }
-  window.speechSynthesis.speak(utter);
+}
+
+// ---------------------------------------------------------------------------
+// Wake word ("Hey Eva") — continuous low-cost Web Speech listening.
+// ---------------------------------------------------------------------------
+
+let wakeRecognition: Recognition | null = null;
+let wakeWanted = false;
+
+export function startWakeWord(onWake: () => void): void {
+  wakeWanted = true;
+  if (wakeRecognition) return;
+  const rec = makeRecognition();
+  if (!rec) return;
+  wakeRecognition = rec;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const transcript = e.results[i][0].transcript.toLowerCase();
+      if (/\b(hey|ok|okay)\s+eva\b/.test(transcript)) {
+        stopWakeWord();
+        onWake();
+        // Resume wake listening after a short cooldown.
+        setTimeout(() => {
+          if (wakeWanted) startWakeWord(onWake);
+        }, 8000);
+        return;
+      }
+    }
+  };
+  rec.onerror = () => {
+    wakeRecognition = null;
+    if (wakeWanted) setTimeout(() => startWakeWord(onWake), 2000);
+  };
+  rec.onend = () => {
+    wakeRecognition = null;
+    if (wakeWanted) setTimeout(() => startWakeWord(onWake), 500);
+  };
+  try {
+    rec.start();
+  } catch {
+    wakeRecognition = null;
+  }
+}
+
+export function stopWakeWord(): void {
+  wakeWanted = false;
+  if (wakeRecognition) {
+    try {
+      wakeRecognition.abort();
+    } catch {
+      // ignore
+    }
+    wakeRecognition = null;
+  }
 }
 
 export function stopSpeaking(): void {

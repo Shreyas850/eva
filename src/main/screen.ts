@@ -15,8 +15,21 @@ export interface Screenshot {
 
 const MAX_DIM = 1568; // vision-model sweet spot; keeps payloads small
 
-export async function captureScreen(): Promise<Screenshot> {
-  const display = screen.getPrimaryDisplay();
+export function listDisplays(): { index: number; id: number; label: string; width: number; height: number; primary: boolean }[] {
+  const primary = screen.getPrimaryDisplay();
+  return screen.getAllDisplays().map((d, i) => ({
+    index: i,
+    id: d.id,
+    label: d.label || `Display ${i + 1}`,
+    width: d.bounds.width,
+    height: d.bounds.height,
+    primary: d.id === primary.id,
+  }));
+}
+
+export async function captureScreen(displayIndex = 0): Promise<Screenshot> {
+  const displays = screen.getAllDisplays();
+  const display = displays[displayIndex] ?? screen.getPrimaryDisplay();
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: {

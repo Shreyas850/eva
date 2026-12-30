@@ -58,6 +58,36 @@ test('reports an error for a missing folder', () => {
   assert.ok(status.error);
 });
 
+test('semantic search blends embedding similarity', async () => {
+  const mem = new NotesMemory();
+  mem.load(fixture());
+  // Fake embedder: maps texts to 2-D vectors by topic keyword.
+  const embed = async (texts) =>
+    texts.map((t) => {
+      const s = t.toLowerCase();
+      return [s.includes('launch') || s.includes('release') ? 1 : 0, s.includes('standup') ? 1 : 0];
+    });
+  mem.setEmbedder(embed);
+  await mem.indexEmbeddings();
+  await mem.prepareQuery('when is the release?');
+  const hits = mem.search('when is the release?', 3);
+  assert.ok(hits.length > 0);
+  assert.match(hits[0].text, /March 15/);
+  mem.close();
+});
+
+test('remember() appends to eva-memory.md and reindexes', () => {
+  const dir = fixture();
+  const mem = new NotesMemory();
+  mem.load(dir);
+  const file = mem.remember('The staging server is called borealis.');
+  assert.match(file, /eva-memory\.md$/);
+  const hits = mem.search('staging server borealis', 3);
+  assert.ok(hits.length > 0);
+  assert.match(hits[0].text, /borealis/);
+  mem.close();
+});
+
 test('formatContext includes path and title', () => {
   const mem = new NotesMemory();
   mem.load(fixture());

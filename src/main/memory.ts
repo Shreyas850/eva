@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { basename, extname, join, relative } from 'node:path';
 import type { MemoryChunk, MemoryStatus } from '../shared/types';
 
@@ -22,6 +22,20 @@ interface IndexedChunk {
   title: string;
   text: string;
   tokens: string[];
+}
+
+function cosineSim(a: number[], b: number[]): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  if (na === 0 || nb === 0) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
 function tokenize(text: string): string[] {
@@ -69,6 +83,9 @@ function chunkText(path: string, title: string, text: string): IndexedChunk[] {
 export class NotesMemory {
   private folder = '';
   private chunks: IndexedChunk[] = [];
+  private vectors = new Map<string, number[]>();
+  private embedder: ((texts: string[]) => Promise<number[][] | null>) | null = null;
+  private queryVector: number[] | null = null;
   private docFreq = new Map<string, number>();
   private avgLen = 0;
   private watchers: FSWatcher[] = [];
@@ -84,6 +101,7 @@ export class NotesMemory {
     this.folder = folder;
     this.stopWatching();
     this.chunks = [];
+    this.vectors.clear();
     this.docFreq.clear();
     this.error = undefined;
 
@@ -131,9 +149,45 @@ export class NotesMemory {
     };
   }
 
+  /** Configure an embedding function for semantic (hybrid) search. */
+  setEmbedder(fn: ((texts: string[]) => Promise<number[][] | null>) | null): void {
+    this.embedder = fn;
+    this.vectors.clear();
+    if (fn) void this.indexEmbeddings();
+  }
+
+  /** Embed all chunks (fire-and-forget friendly). Safe to call repeatedly. */
+  async indexEmbeddings(): Promise<void> {
+    if (!this.embedder || this.chunks.length === 0) return;
+    try {
+      const missing = this.chunks.filter((c) => !this.vectors.has(c.id));
+      if (missing.length === 0) return;
+      const vecs = await this.embedder(missing.map((c) => `${c.title}\n${c.text}`));
+      if (!vecs) return;
+      missing.forEach((c, i) => {
+        if (vecs[i]) this.vectors.set(c.id, vecs[i]);
+      });
+    } catch (err) {
+      console.error('[memory] embedding index failed, BM25 only', err);
+    }
+  }
+
+  /** Pre-compute the query embedding so sync search() can use it. */
+  async prepareQuery(query: string): Promise<void> {
+    this.queryVector = null;
+    if (!this.embedder) return;
+    try {
+      const vecs = await this.embedder([query]);
+      this.queryVector = vecs?.[0] ?? null;
+    } catch {
+      this.queryVector = null;
+    }
+  }
+
   /**
    * Retrieve the most relevant chunks for a query.
-   * BM25 scoring over the indexed chunks.
+   * BM25 scoring, blended with embedding cosine similarity when available
+   * (call prepareQuery() first to enable the semantic half).
    */
   search(query: string, topK = 6): MemoryChunk[] {
     if (this.chunks.length === 0) return [];
@@ -163,6 +217,11 @@ export class NotesMemory {
       for (const qt of qTokens) {
         if (titleTokens.includes(qt)) score += 2.5;
       }
+      // Semantic blend: cosine similarity scaled to a comparable range.
+      const vec = this.vectors.get(chunk.id);
+      if (vec && this.queryVector) {
+        score = score * 0.6 + cosineSim(this.queryVector, vec) * 6;
+      }
       if (score > 0) scored.push({ chunk, score });
     }
 
@@ -174,6 +233,32 @@ export class NotesMemory {
       text: chunk.text,
       score: Math.round(score * 100) / 100,
     }));
+  }
+
+  /**
+   * Remember a fact permanently: append it to `eva-memory.md` in the notes
+   * folder (your notes stay the source of truth — Eva writes to them too,
+   * only with confirmation). Returns the file path written.
+   */
+  remember(fact: string): string {
+    if (!this.folder || !existsSync(this.folder)) {
+      throw new Error('No notes folder configured. Set one in Settings → Memory first.');
+    }
+    const file = join(this.folder, 'eva-memory.md');
+    const date = new Date().toISOString().slice(0, 10);
+    const entry = `\n- [${date}] ${fact.trim()}\n`;
+    if (!existsSync(file)) {
+      writeFileSync(file, `# Eva's memory\n\nFacts Eva has remembered at the user's request.\n${entry}`, 'utf8');
+    } else {
+      appendFileSync(file, entry, 'utf8');
+    }
+    this.reload();
+    return file;
+  }
+
+  /** Absolute path of the notes folder (for read_file tool scoping). */
+  folderPath(): string {
+    return this.folder;
   }
 
   /** Render retrieved chunks as prompt context. */

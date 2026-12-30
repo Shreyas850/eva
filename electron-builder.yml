@@ -1,5 +1,9 @@
 appId: com.eva.assistant
 productName: Eva
+publish:
+  provider: github
+  owner: Shreyas850
+  repo: eva
 directories:
   output: release
 files:

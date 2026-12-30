@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentEvent, ConfirmRequest, EvaSettings, MemoryStatus } from '../shared/types';
 import { api } from './lib/api';
-import { playAudio, speakSystem, startListening, stopListening, stopSpeaking } from './lib/speech';
+import { playAudio, speakSystem, startListening, startWakeWord, stopListening, stopSpeaking, stopWakeWord } from './lib/speech';
 
 interface Entry {
   id: string;
@@ -29,11 +29,18 @@ export default function App() {
   const streamingId = useRef<string | null>(null);
   const settingsRef = useRef<EvaSettings | null>(null);
   settingsRef.current = settings;
+  const beginListeningRef = useRef<() => void>(() => {});
 
   // -- initial load ---------------------------------------------------------
   useEffect(() => {
     void api.getSettings().then(setSettings);
     void api.memoryStatus().then(setMemory);
+    // Restore persisted conversation (history panel).
+    void api.getHistory().then((h) => {
+      if (h.length) {
+        setEntries(h.map((m) => ({ id: nextId(), role: m.role as 'user' | 'assistant', text: m.content })));
+      }
+    });
     const offSettings = api.onSettingsChanged(setSettings);
     const offMemory = api.onMemoryChanged(setMemory);
     return () => {
@@ -41,6 +48,16 @@ export default function App() {
       offMemory();
     };
   }, []);
+
+  // -- wake word ("Hey Eva") ---------------------------------------------------
+  useEffect(() => {
+    if (settings?.wakeWord && settings.voiceEnabled && !listening) {
+      startWakeWord(() => beginListeningRef.current());
+    } else {
+      stopWakeWord();
+    }
+    return () => stopWakeWord();
+  }, [settings?.wakeWord, settings?.voiceEnabled, listening]);
 
   // -- agent events ---------------------------------------------------------
   useEffect(() => {
@@ -100,7 +117,8 @@ export default function App() {
     });
     const offSpeak = api.onSpeakSystem((text) => {
       setOrbState('speaking');
-      speakSystem(text, settingsRef.current?.ttsVoice);
+      const s = settingsRef.current;
+      speakSystem(text, s?.ttsVoice, s?.voiceRate ?? 1, s?.voicePitch ?? 1);
     });
     return () => {
       offPlay();
@@ -168,6 +186,8 @@ export default function App() {
       setStatus('Voice is off. Enable it in Settings → Voice.');
       return;
     }
+    // Barge-in: starting to talk immediately silences Eva.
+    stopSpeaking();
     setListening(true);
     setPartial('');
     setOrbState('listening');
@@ -190,6 +210,8 @@ export default function App() {
       s.sttProvider === 'whisper',
     );
   }, [listening, send]);
+
+  beginListeningRef.current = beginListening;
 
   const endListening = useCallback(() => {
     if (!listening) return;

@@ -111,6 +111,18 @@ app.whenReady().then(() => {
   createTray();
   registerShortcut(settings.shortcut);
 
+  // Auto-update check (packaged builds only; no-op in dev).
+  if (app.isPackaged) {
+    void import('electron-updater')
+      .then(({ autoUpdater }) => {
+        autoUpdater.autoDownload = true;
+        return autoUpdater.checkForUpdatesAndNotify();
+      })
+      .catch(() => {
+        // updates are best-effort
+      });
+  }
+
   if (settings.startMinimized) mainWin.hide();
 
   app.on('activate', () => {

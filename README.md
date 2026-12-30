@@ -55,6 +55,17 @@ npm test        # notes-memory unit tests (node --test)
 - **Coordinates** — everything model-facing uses a normalized 0–1000 grid over the primary display; `src/main/screen.ts` maps to real pixels.
 - **Input** (`src/main/input.ts`) — no native modules: macOS uses `osascript`/Python Quartz, Windows uses PowerShell + user32, Linux uses `xdotool`.
 
+## Upgrades in this version
+
+- **Semantic memory** — optional embedding-blended search (Ollama `nomic-embed-text` or OpenAI embeddings) on top of BM25, so "launch" finds "release".
+- **Wake word** — say "Hey Eva" for hands-free activation; plus barge-in (start talking to silence her), voice speed/pitch controls, and toggle talk mode.
+- **Persistent conversations** — history survives restarts; a **remember** tool lets Eva append facts to `eva-memory.md` in your notes (with confirmation).
+- **More tools** — read note files, clipboard read/write, web fetch, shell commands (denylist-guarded), multi-display screenshots, and user-defined **workflows** (trigger phrase → step sequence).
+- **Verify-after-action** — after clicking/typing/running a command, Eva re-screenshots to check the result and self-correct.
+- **Plan mode** — approve multi-step plans once, up front.
+- **Safety++** — blocked-apps list, always-allow tool rules, an **action audit log** (Settings → Features & safety), and API keys encrypted at rest via the OS keychain.
+- **Engineering** — GitHub Actions CI (typecheck/test/build on macOS/Windows/Linux) and auto-updates via electron-updater on packaged builds.
+
 ## Safety model
 
 - `confirm`-risk tools (click, type, key press, scroll, open URL/app) require approval whenever **Require confirmation** is on — the default.

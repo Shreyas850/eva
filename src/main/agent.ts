@@ -2,7 +2,7 @@ import type { AgentEvent, EvaSettings, ToolCall } from '../shared/types';
 import { chat, type InternalMsg } from './ai';
 import { memory } from './memory';
 import { captureScreen } from './screen';
-import { executeTool, toolsFor } from './tools';
+import { describeTool, executeTool, toolsFor } from './tools';
 
 const MAX_STEPS = 12;
 
@@ -56,8 +56,25 @@ export async function runTurn(
   // 1. Gather context: notes (source of truth) + screenshot.
   let notesContext = '';
   if (settings.memoryEnabled) {
+    if (settings.semanticMemory) await memory.prepareQuery(userText);
     const chunks = memory.search(userText, settings.memoryTopK);
     notesContext = memory.formatContext(chunks);
+  }
+
+  // Workflow shortcut: exact trigger phrase runs the workflow directly.
+  const wf = settings.workflows.find(
+    (w) => w.trigger && userText.trim().toLowerCase() === w.trigger.toLowerCase(),
+  );
+  if (wf) {
+    emit({ type: 'status', status: `Running workflow "${wf.name}"…` });
+    const result = await executeTool(
+      { id: `wf-${Date.now()}`, name: 'run_workflow', args: { name: wf.name } },
+      settings,
+      deps.confirm,
+      deps.speak,
+    );
+    emit({ type: 'final', text: result });
+    return { reply: result, history };
   }
 
   let screenshot: string | undefined;
@@ -98,6 +115,38 @@ export async function runTurn(
     // Record the assistant turn with its tool calls, then run them.
     messages.push({ role: 'assistant', content: res.text, toolCalls: res.toolCalls });
 
+    // Plan mode: approve the whole batch of state-changing actions once.
+    if (settings.planMode && settings.requireConfirmation && res.toolCalls.length > 1) {
+      const plan = res.toolCalls.map((c, i) => `${i + 1}. ${describeTool(c)}`).join('\n');
+      const approved = await deps.confirm(
+        { id: `plan-${Date.now()}`, name: 'plan', args: {} },
+        `Eva wants to do ${res.toolCalls.length} things:\n${plan}`,
+      );
+      if (!approved) {
+        messages.push({
+          role: 'tool',
+          content: 'The user denied the whole plan. Do not execute any of it; ask how they would like to proceed.',
+          toolCallId: res.toolCalls[0].id,
+          toolName: res.toolCalls[0].name,
+        });
+        continue;
+      }
+      // Plan approved — run steps without re-asking each one.
+      for (const call of res.toolCalls) {
+        if (signal.aborted) throw new Error('Aborted.');
+        emit({ type: 'tool', name: call.name, args: call.args, phase: 'start' });
+        const result = await executeTool(
+          call,
+          { ...settings, requireConfirmation: false },
+          deps.confirm,
+          deps.speak,
+        );
+        emit({ type: 'tool', name: call.name, args: call.args, phase: 'done', result });
+        messages.push({ role: 'tool', content: result, toolCallId: call.id, toolName: call.name });
+      }
+      continue;
+    }
+
     for (const call of res.toolCalls) {
       if (signal.aborted) throw new Error('Aborted.');
       emit({ type: 'tool', name: call.name, args: call.args, phase: 'start' });
@@ -106,13 +155,21 @@ export async function runTurn(
       emit({ type: 'tool', name: call.name, args: call.args, phase: denied ? 'denied' : 'done', result });
       messages.push({ role: 'tool', content: result, toolCallId: call.id, toolName: call.name });
 
-      // If the model took a screenshot, the next call can see it — but our
-      // screenshot tool returns text only. Re-attach a fresh screenshot so
-      // the model can actually see the result of its actions.
-      if (call.name === 'screenshot' && settings.screenVision) {
+      // Re-attach a fresh screenshot after screenshots AND after actions
+      // (click/type/key/scroll/command) so the model can verify the result
+      // of what it just did and self-correct if needed.
+      const VERIFY_AFTER = new Set(['screenshot', 'click', 'type_text', 'press_key', 'scroll', 'run_command', 'open_app', 'run_workflow']);
+      if (VERIFY_AFTER.has(call.name) && settings.screenVision) {
         try {
           const fresh = (await captureScreen()).dataUrl;
-          messages.push({ role: 'user', content: 'Here is the screenshot you requested:', image: fresh });
+          messages.push({
+            role: 'user',
+            content:
+              call.name === 'screenshot'
+                ? 'Here is the screenshot you requested:'
+                : `Here is the screen after "${call.name}" — verify it had the intended effect before continuing:`,
+            image: fresh,
+          });
         } catch {
           // ignore
         }

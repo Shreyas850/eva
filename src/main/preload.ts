@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AgentEvent,
+  AuditEntry,
   ConfirmRequest,
   DrawCommand,
   EvaSettings,
@@ -36,6 +37,7 @@ const api = {
   sendMessage: (text: string): Promise<void> => ipcRenderer.invoke('agent:send', text),
   stopAgent: (): Promise<void> => ipcRenderer.invoke('agent:stop'),
   clearHistory: (): Promise<void> => ipcRenderer.invoke('agent:clear'),
+  getHistory: (): Promise<{ role: string; content: string }[]> => ipcRenderer.invoke('agent:history'),
   onAgentEvent: (fn: (e: AgentEvent) => void): (() => void) => {
     const handler = (_: unknown, e: AgentEvent) => fn(e);
     ipcRenderer.on('agent:event', handler);
@@ -80,6 +82,8 @@ const api = {
   permissions: (): Promise<PermissionStatus> => ipcRenderer.invoke('app:permissions'),
   openPermissionSettings: (kind: 'screen' | 'accessibility' | 'microphone'): Promise<void> =>
     ipcRenderer.invoke('app:openPermissionSettings', kind),
+  getAudit: (): Promise<AuditEntry[]> => ipcRenderer.invoke('app:audit'),
+  clearAudit: (): Promise<boolean> => ipcRenderer.invoke('app:auditClear'),
   quit: (): Promise<void> => ipcRenderer.invoke('app:quit'),
   setShortcut: (shortcut: string): Promise<boolean> => ipcRenderer.invoke('app:setShortcut', shortcut),
   onShortcut: (fn: () => void): (() => void) => {
