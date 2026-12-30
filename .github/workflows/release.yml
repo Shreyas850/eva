@@ -18,15 +18,23 @@ jobs:
           - platform: macos-latest
             args: '--target aarch64-apple-darwin'
             rust-target: aarch64-apple-darwin
+            asset: Eva-macos-arm64.dmg
+            bundle-glob: 'src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg'
           - platform: macos-latest
             args: '--target x86_64-apple-darwin'
             rust-target: x86_64-apple-darwin
+            asset: Eva-macos-x64.dmg
+            bundle-glob: 'src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg'
           - platform: ubuntu-22.04
             args: ''
             rust-target: ''
+            asset: ''
+            bundle-glob: ''
           - platform: windows-latest
             args: ''
             rust-target: ''
+            asset: Eva-windows-x64-setup.exe
+            bundle-glob: 'src-tauri/target/release/bundle/nsis/*-setup.exe'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -56,51 +64,62 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
         if: matrix.platform == 'ubuntu-22.04'
 
-      - name: Pre-build check (cargo build)
+      - name: Build installers (Tauri CLI)
+        shell: bash
         run: |
           set +e
-          cargo build --manifest-path src-tauri/Cargo.toml ${{ matrix.rust-target != '' && format('--target {0}', matrix.rust-target) || '' }} > build-precheck.log 2>&1
+          npx tauri build ${{ matrix.args }} > tauri-build.log 2>&1
           code=$?
-          tail -20 build-precheck.log
+          tail -30 tauri-build.log
           [ "$code" = "0" ]
 
       - name: Report build failure as issue
         if: failure()
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          LOG=build-precheck.log
-          [ -f "$LOG" ] || LOG=/dev/null
-          { echo "Release build failed on ${{ matrix.platform }} ${{ matrix.args }}"; echo '```'; tail -100 "$LOG"; echo '```'; } > /tmp/issue.md
+          { echo "Release build failed on ${{ matrix.platform }} (${{ github.ref_name }})"; echo '```'; tail -100 tauri-build.log 2>/dev/null; echo '```'; } > /tmp/issue.md
           gh issue create --title "Release build failure: ${{ matrix.platform }} ${{ github.ref_name }}" --body-file /tmp/issue.md || true
+          exit 1
 
-      - uses: tauri-apps/tauri-action@v0
+      - name: Stage assets (Jarvis-style names)
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          if [ "${{ matrix.platform }}" = "ubuntu-22.04" ]; then
+            cp src-tauri/target/release/bundle/appimage/*.AppImage release-assets/Eva-linux-x64.AppImage
+            cp src-tauri/target/release/bundle/deb/*.deb release-assets/Eva-linux-x64.deb
+            cp src-tauri/target/release/bundle/rpm/*.rpm release-assets/Eva-linux-x64.rpm
+          else
+            cp ${{ matrix.bundle-glob }} "release-assets/${{ matrix.asset }}"
+          fi
+          ls -la release-assets
+
+      - name: Publish to GitHub Release
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Eva ${{ github.ref_name }}'
-          releaseBody: |
-            ## Install
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          cat > /tmp/notes.md <<'EOF'
+          ## Install
 
-            macOS / Linux:
-            ```
-            curl -fsSL https://raw.githubusercontent.com/Shreyas850/eva/main/get.sh | bash
-            ```
+          macOS / Linux:
+          ```
+          curl -fsSL https://raw.githubusercontent.com/Shreyas850/eva/main/get.sh | bash
+          ```
 
-            Windows (PowerShell):
-            ```
-            curl.exe -fsSL https://raw.githubusercontent.com/Shreyas850/eva/main/get.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
-            ```
+          Windows (PowerShell):
+          ```
+          curl.exe -fsSL https://raw.githubusercontent.com/Shreyas850/eva/main/get.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
+          ```
 
-            Or download an installer below: `.dmg` (macOS), `-setup.exe` (Windows),
-            `.AppImage` / `.deb` / `.rpm` (Linux).
+          Or download an installer below: `.dmg` (macOS), `-setup.exe` (Windows), `.AppImage` / `.deb` / `.rpm` (Linux).
 
-            Then hold **Ctrl+Shift+Space** (Cmd on macOS) and talk. Point Eva at
-            your notes folder in Settings → Memory so she answers from *your*
-            context, and grant Screen Recording / Microphone / Accessibility
-            permissions (macOS) when prompted. Linux users: install `xdotool`
-            for mouse/keyboard control.
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          Then hold **Ctrl+Shift+Space** and talk. Point Eva at your notes folder in Settings → Memory so she answers from *your* context, and grant Screen Recording / Microphone / Accessibility permissions (macOS) when prompted. Linux users: install `xdotool` for mouse/keyboard control.
+          EOF
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Eva $TAG" --notes-file /tmp/notes.md || true
+          for i in 1 2 3 4 5; do
+            gh release upload "$TAG" release-assets/* --clobber && break || sleep 15
+          done

@@ -21,8 +21,8 @@ asset_url() {
 case "$OS" in
   Darwin)
     case "$ARCH" in
-      arm64) PATTERN="aarch64.dmg" ;;
-      x86_64) PATTERN="x64.dmg" ;;
+      arm64) PATTERN="macos-arm64.dmg" ;;
+      x86_64) PATTERN="macos-x64.dmg" ;;
       *) echo "Unsupported Mac architecture: $ARCH"; exit 1 ;;
     esac
     URL="$(asset_url "$PATTERN")"
