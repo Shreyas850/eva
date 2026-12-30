@@ -61,17 +61,17 @@ pub fn memory_reload(app: AppHandle, state: State<'_, AppState>) -> MemoryStatus
 }
 
 #[tauri::command]
-pub async fn memory_pick_folder() -> Option<String> {
+pub async fn memory_pick_folder() -> Result<Option<String>, String> {
     // Native folder picker (blocking dialog on a worker thread).
-    tokio::task::spawn_blocking(|| {
+    let picked = tokio::task::spawn_blocking(|| {
         rfd::FileDialog::new()
             .set_title("Choose your notes folder")
             .pick_folder()
             .map(|p| p.to_string_lossy().to_string())
     })
     .await
-    .ok()
-    .flatten()
+    .map_err(|e| e.to_string())?;
+    Ok(picked)
 }
 
 // ---------------------------------------------------------------------------
@@ -189,8 +189,8 @@ pub fn app_open_settings(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn app_test_connection(state: State<'_, AppState>) -> TestResult {
-    crate::ai::test_connection(&state.settings()).await
+pub async fn app_test_connection(state: State<'_, AppState>) -> Result<TestResult, String> {
+    Ok(crate::ai::test_connection(&state.settings()).await)
 }
 
 #[tauri::command]

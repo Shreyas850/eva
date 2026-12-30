@@ -96,23 +96,25 @@ pub fn history_path(dir: &PathBuf) -> PathBuf {
 pub fn load_history(dir: &PathBuf) -> Vec<crate::types::InternalMsg> {
     let Ok(raw) = std::fs::read_to_string(history_path(dir)) else { return Vec::new() };
     let Ok(msgs) = serde_json::from_str::<Vec<crate::types::InternalMsg>>(&raw) else { return Vec::new() };
-    msgs.into_iter()
+    let mut kept: Vec<crate::types::InternalMsg> = msgs
+        .into_iter()
         .filter(|m| (m.role == "user" || m.role == "assistant") && !m.content.is_empty())
-        .rev()
-        .take(60)
-        .rev()
-        .collect()
+        .collect();
+    if kept.len() > 60 {
+        kept.drain(..kept.len() - 60);
+    }
+    kept
 }
 
 pub fn save_history(dir: &PathBuf, history: &[crate::types::InternalMsg]) {
-    let clean: Vec<_> = history
+    let mut clean: Vec<crate::types::InternalMsg> = history
         .iter()
         .filter(|m| (m.role == "user" || m.role == "assistant") && !m.content.is_empty())
         .map(|m| crate::types::InternalMsg { role: m.role.clone(), content: m.content.clone(), ..Default::default() })
-        .rev()
-        .take(60)
-        .rev()
-        .collect::<Vec<_>>();
+        .collect();
+    if clean.len() > 60 {
+        clean.drain(..clean.len() - 60);
+    }
     if let Ok(json) = serde_json::to_string_pretty(&clean) {
         let _ = std::fs::write(history_path(dir), json);
     }
