@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+            rust-target: aarch64-apple-darwin
+          - platform: macos-latest
+            args: '--target x86_64-apple-darwin'
+            rust-target: x86_64-apple-darwin
+          - platform: ubuntu-22.04
+            args: ''
+            rust-target: ''
+          - platform: windows-latest
+            args: ''
+            rust-target: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm xdg-utils
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Build check (Rust tests)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+        if: matrix.platform == 'ubuntu-22.04'
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Eva ${{ github.ref_name }}'
+          releaseBody: |
+            ## Install
+
+            macOS / Linux:
+            ```
+            curl -fsSL https://raw.githubusercontent.com/Shreyas850/eva/main/get.sh | bash
+            ```
+
+            Windows (PowerShell):
+            ```
+            curl.exe -fsSL https://raw.githubusercontent.com/Shreyas850/eva/main/get.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
+            ```
+
+            Or download an installer below: `.dmg` (macOS), `-setup.exe` (Windows),
+            `.AppImage` / `.deb` / `.rpm` (Linux).
+
+            Then hold **Ctrl+Shift+Space** (Cmd on macOS) and talk. Point Eva at
+            your notes folder in Settings → Memory so she answers from *your*
+            context, and grant Screen Recording / Microphone / Accessibility
+            permissions (macOS) when prompted. Linux users: install `xdotool`
+            for mouse/keyboard control.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}

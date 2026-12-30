@@ -1,0 +1,91 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Eva",
+  "version": "0.2.0",
+  "identifier": "com.eva.assistant",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev:web",
+    "beforeBuildCommand": "npm run build:web"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Eva",
+        "url": "index.html",
+        "width": 420,
+        "height": 640,
+        "minWidth": 360,
+        "minHeight": 480,
+        "decorations": false,
+        "transparent": true,
+        "resizable": true,
+        "center": true
+      },
+      {
+        "label": "settings",
+        "title": "Eva Settings",
+        "url": "settings.html",
+        "width": 920,
+        "height": 640,
+        "minWidth": 760,
+        "minHeight": 520,
+        "visible": false,
+        "decorations": true,
+        "resizable": true,
+        "center": true
+      },
+      {
+        "label": "overlay",
+        "title": "Eva Overlay",
+        "url": "overlay.html",
+        "fullscreen": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "focusable": false,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' http://localhost:5173 ws://localhost:5173 ipc: http://ipc.localhost; font-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "nsis", "appimage", "deb", "rpm"],
+    "category": "Productivity",
+    "shortDescription": "Eva — voice-driven desktop assistant",
+    "longDescription": "Hold a shortcut and talk. Eva sees your screen, reads your notes as her source of truth, answers out loud, and points, draws, clicks, and types for you — only with your permission.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.13"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["xdotool"]
+      },
+      "rpm": {
+        "depends": ["xdotool"]
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}
